@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MarkdownView: View {
     let blocks: [Block]
+    @Environment(\.typography) private var typography
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -9,6 +10,7 @@ struct MarkdownView: View {
                 BlockView(block: block)
             }
         }
+        .font(typography.font())
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -16,12 +18,13 @@ struct MarkdownView: View {
 
 private struct BlockView: View {
     let block: Block
+    @Environment(\.typography) private var typography
 
     var body: some View {
         switch block {
         case let .heading(level, text):
             VStack(alignment: .leading, spacing: 4) {
-                inline(text).font(headingFont(level)).fontWeight(.bold)
+                inline(text).font(typography.font(headingScale(level))).fontWeight(.bold)
                 if level <= 2 { Divider() }
             }
             .padding(.top, level <= 2 ? 8 : 4)
@@ -32,10 +35,10 @@ private struct BlockView: View {
         case let .codeBlock(language, code):
             VStack(alignment: .leading, spacing: 6) {
                 if let language {
-                    Text(language).font(.caption).foregroundStyle(.secondary)
+                    Text(language).font(typography.font(0.8)).foregroundStyle(.secondary)
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
-                    Text(code).font(.system(.body, design: .monospaced))
+                    Text(code).font(typography.code)
                 }
             }
             .padding(12)
@@ -113,13 +116,14 @@ private struct BlockView: View {
         return Text(attributed)
     }
 
-    private func headingFont(_ level: Int) -> Font {
+    /// Relative to the body size; matches the proportions of the macOS text styles.
+    private func headingScale(_ level: Int) -> Double {
         switch level {
-        case 1: .largeTitle
-        case 2: .title
-        case 3: .title2
-        case 4: .title3
-        default: .headline
+        case 1: 2
+        case 2: 1.7
+        case 3: 1.3
+        case 4: 1.15
+        default: 1
         }
     }
 }

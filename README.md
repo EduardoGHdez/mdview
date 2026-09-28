@@ -7,6 +7,7 @@ A small, native Markdown viewer for macOS, written in SwiftUI.
 - GitHub-style tables and task lists
 - Sidebar with every Markdown file in the opened folder
 - Live reload whenever the file is saved
+- Adjustable font and text size (View menu or the toolbar; ⌘+, ⌘−, ⌘0)
 - Open with ⌘O, drag and drop, Finder's **Open With**, or the `mdview` command
 
 ## Requirements

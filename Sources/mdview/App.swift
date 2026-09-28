@@ -27,6 +27,12 @@ struct MDViewApp: App {
                 }
                 .keyboardShortcut("r")
             }
+            CommandGroup(after: .toolbar) {
+                Divider()
+                TypefaceMenu()
+                FontSizeButtons(shortcuts: true)
+                Divider()
+            }
         }
     }
 }
@@ -133,6 +139,8 @@ final class Document {
 
 struct ContentView: View {
     let document: Document
+    @AppStorage(TypographyKey.family) private var fontFamily = Typography.system
+    @AppStorage(TypographyKey.size) private var fontSize = Typography.defaultSize
 
     var body: some View {
         NavigationSplitView {
@@ -166,9 +174,17 @@ struct ContentView: View {
             } else {
                 ScrollView {
                     MarkdownView(blocks: document.blocks)
+                        .environment(\.typography, Typography(family: fontFamily, size: fontSize))
                         .padding(32)
                         .frame(maxWidth: 800)
                         .frame(maxWidth: .infinity)
+                }
+                .toolbar {
+                    Menu("Text", systemImage: "textformat.size") {
+                        TypefaceMenu()
+                        Divider()
+                        FontSizeButtons()
+                    }
                 }
             }
         }
