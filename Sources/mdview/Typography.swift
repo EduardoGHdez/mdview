@@ -31,6 +31,9 @@ struct Typography: Equatable {
     /// Code always uses a monospaced face, slightly smaller so it matches the body's visual size.
     var code: Font { .system(size: size * 0.93, design: .monospaced) }
 
+    /// `code` as an AppKit font, for the source editor.
+    var codeNSFont: NSFont { .monospacedSystemFont(ofSize: size * 0.93, weight: .regular) }
+
     static var installedFamilies: [String] {
         NSFontManager.shared.availableFontFamilies
             .filter { !$0.hasPrefix(".") }

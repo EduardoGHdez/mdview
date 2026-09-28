@@ -22,12 +22,21 @@ struct MDViewApp: App {
                 Button("Open…") { document.openPanel() }
                     .keyboardShortcut("o")
                 Button("Reload") {
+                    guard document.resolveUnsavedChanges() else { return }
                     document.reload()
                     document.refreshTree()
                 }
                 .keyboardShortcut("r")
             }
+            CommandGroup(replacing: .saveItem) {
+                Button("Save") { document.save() }
+                    .keyboardShortcut("s")
+            }
             CommandGroup(after: .toolbar) {
+                Divider()
+                Toggle("Edit Source", isOn: Bindable(document).isEditing)
+                    .keyboardShortcut("e")
+                    .disabled(document.url == nil)
                 Divider()
                 TypefaceMenu()
                 FontSizeButtons(shortcuts: true)
@@ -53,6 +62,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        document.resolveUnsavedChanges() ? .terminateNow : .terminateCancel
+    }
 }
 
 @MainActor
@@ -63,6 +76,20 @@ final class Document {
     var tree: [FileNode] = []
     var blocks: [Block] = []
     var error: String?
+
+    /// The file's Markdown, including any unsaved edits.
+    var text = "" {
+        didSet { if !isEditing, text != oldValue { blocks = MarkdownParser.parse(text) } }
+    }
+    /// What's on disk, as of the last load or save.
+    private var savedText = ""
+    var isDirty: Bool { text != savedText }
+
+    /// Shows the source editor instead of the rendered document. The preview is only
+    /// re-rendered when editing ends, not on every keystroke.
+    var isEditing = false {
+        didSet { if !isEditing { blocks = MarkdownParser.parse(text) } }
+    }
     private var watcher: DispatchSourceFileSystemObject?
 
     func openPanel() {
@@ -76,6 +103,7 @@ final class Document {
 
     /// Opens a file (or folder) from outside the app, making its folder the sidebar root.
     func open(_ url: URL) {
+        guard resolveUnsavedChanges() else { return }
         let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
         root = isDirectory ? url : url.deletingLastPathComponent()
         refreshTree()
@@ -98,18 +126,53 @@ final class Document {
 
     /// Shows a file without changing the sidebar root.
     func load(_ url: URL) {
+        guard url == self.url || resolveUnsavedChanges() else { return }
         self.url = url
         reload()
         watch(url)
     }
 
+    /// Re-reads the file. Unsaved edits are kept rather than overwritten.
     func reload() {
-        guard let url else { return }
+        guard let url, !isDirty else { return }
         do {
-            blocks = MarkdownParser.parse(try String(contentsOf: url, encoding: .utf8))
+            text = try String(contentsOf: url, encoding: .utf8)
+            savedText = text
             error = nil
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+
+    func save() {
+        guard let url, isDirty else { return }
+        do {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            savedText = text
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+
+    /// Before leaving a file with unsaved edits, asks whether to save them.
+    /// Returns false if the user cancels.
+    func resolveUnsavedChanges() -> Bool {
+        guard isDirty, let url else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Do you want to save the changes you made to \(url.lastPathComponent)?"
+        alert.informativeText = "Your changes will be lost if you don't save them."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Don't Save")
+        alert.addButton(withTitle: "Cancel")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            save()
+            return !isDirty
+        case .alertSecondButtonReturn:
+            text = savedText
+            return true
+        default:
+            return false
         }
     }
 
@@ -141,6 +204,7 @@ struct ContentView: View {
     let document: Document
     @AppStorage(TypographyKey.family) private var fontFamily = Typography.system
     @AppStorage(TypographyKey.size) private var fontSize = Typography.defaultSize
+    private var typography: Typography { Typography(family: fontFamily, size: fontSize) }
 
     var body: some View {
         NavigationSplitView {
@@ -150,12 +214,18 @@ struct ContentView: View {
             detail
         }
         .navigationTitle(document.url?.lastPathComponent ?? "mdview")
-        .navigationSubtitle(document.root?.lastPathComponent ?? "")
+        .navigationSubtitle(subtitle)
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first else { return false }
             document.open(url)
             return true
         }
+    }
+
+    private var subtitle: String {
+        let folder = document.root?.lastPathComponent ?? ""
+        guard document.isDirty else { return folder }
+        return folder.isEmpty ? "Edited" : "\(folder) — Edited"
     }
 
     @ViewBuilder private var detail: some View {
@@ -172,14 +242,25 @@ struct ContentView: View {
                     Button("Open…") { document.openPanel() }
                 }
             } else {
-                ScrollView {
-                    MarkdownView(blocks: document.blocks)
-                        .environment(\.typography, Typography(family: fontFamily, size: fontSize))
-                        .padding(32)
-                        .frame(maxWidth: 800)
-                        .frame(maxWidth: .infinity)
+                Group {
+                    if document.isEditing {
+                        SourceEditor(text: Bindable(document).text, font: typography.codeNSFont)
+                    } else {
+                        ScrollView {
+                            MarkdownView(blocks: document.blocks)
+                                .environment(\.typography, typography)
+                                .padding(32)
+                                .frame(maxWidth: 800)
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
                 }
                 .toolbar {
+                    Button(document.isEditing ? "Preview" : "Edit",
+                           systemImage: document.isEditing ? "doc.richtext" : "square.and.pencil") {
+                        document.isEditing.toggle()
+                    }
+                    .help(document.isEditing ? "Show the rendered document (⌘E)" : "Edit the Markdown source (⌘E)")
                     Menu("Text", systemImage: "textformat.size") {
                         TypefaceMenu()
                         Divider()
