@@ -38,7 +38,8 @@ scripts/bundle.sh --install
 
 This builds `build/mdview.app` (a release build for this machine's
 architecture), gives it an ad-hoc signature, and copies it to `~/Applications`.
-It then registers the app with Launch Services and installs a command-line
+It then registers the app with Launch Services, makes it the default app for
+Markdown files, and installs a command-line
 launcher at `/usr/local/bin/mdview`, which asks for your password through `sudo`.
 Run `scripts/bundle.sh` without `--install` to build the bundle only.
 
@@ -46,10 +47,9 @@ After installing:
 
 - `mdview file.md` or `mdview ~/notes` opens the app, the same as
   `open -a mdview file.md`. The launcher is `scripts/mdview`.
-- Any `.md`, `.markdown`, `.mdown` or `.mkd` file shows mdview in Finder's
-  **Open With** menu.
-- To make mdview the default, select a Markdown file in Finder, press ⌘I, choose
-  mdview under **Open with**, and click **Change All…**.
+- Double-clicking any `.md`, `.markdown`, `.mdown` or `.mkd` file in Finder
+  opens it in mdview. If another app later takes over, run
+  `swift scripts/set-default.swift` again.
 
 mdview uses a single window, so opening another file while it's running shows
 that file in the existing window.

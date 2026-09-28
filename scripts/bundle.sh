@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds mdview.app. Pass --install to copy it into ~/Applications and register it with Finder.
+# Builds mdview.app. Pass --install to copy it into ~/Applications, register it with Finder
+# and make it the default app for Markdown files.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -24,6 +25,8 @@ if [ "${1:-}" = "--install" ]; then
     /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
         -f ~/Applications/mdview.app
     echo "Installed ~/Applications/mdview.app"
+
+    swift scripts/set-default.swift
 
     # Replace any raw binary on the PATH with a launcher that goes through the app.
     sudo install -m 755 scripts/mdview /usr/local/bin/mdview
