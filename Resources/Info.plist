@@ -10,6 +10,8 @@
     <string>com.eduardoghdez.mdview</string>
     <key>CFBundleExecutable</key>
     <string>mdview</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
