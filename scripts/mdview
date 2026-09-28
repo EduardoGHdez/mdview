@@ -1,0 +1,3 @@
+#!/bin/sh
+# Command-line launcher: opens files or folders in mdview.app, like `open -a Preview`.
+exec open -a mdview "$@"

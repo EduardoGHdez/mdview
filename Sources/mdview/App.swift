@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 @main
 struct MDViewApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
-    @State private var document = Document()
+    private var document: Document { delegate.document }
 
     var body: some Scene {
         WindowGroup {
@@ -31,8 +31,16 @@ struct MDViewApp: App {
     }
 }
 
-/// Lets the app show a window and take focus when launched from the terminal.
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    let document = Document()
+
+    /// Files opened from Finder, the Dock, or `open -a mdview file.md` arrive here, not in argv.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        if let url = urls.first { document.open(url) }
+    }
+
+    /// Lets the app show a window and take focus when launched from the terminal.
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
