@@ -4,7 +4,7 @@ A small, native Markdown viewer for macOS, written in SwiftUI.
 
 - Headings, paragraphs, emphasis, links, inline code and fenced code blocks
 - Lists, blockquotes, horizontal rules
-- GitHub-style tables and task lists
+- GitHub-style tables and task lists; click a checkbox to tick it off in the file
 - Sidebar with every Markdown file in the opened folder
 - Live reload whenever the file is saved
 - Edit mode for changing the Markdown source (⌘E to toggle, ⌘S to save)

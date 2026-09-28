@@ -154,6 +154,26 @@ final class Document {
         }
     }
 
+    /// Checks or unchecks the task item on a source line. Saves right away unless there are
+    /// other unsaved edits, so ticking off a to-do doesn't need a trip to the editor.
+    func toggleTask(atLine line: Int) {
+        let lines = MarkdownParser.lines(of: text)
+        guard lines.indices.contains(line),
+              let open = lines[line].firstIndex(of: "["),
+              let box = text.index(open, offsetBy: 1, limitedBy: lines[line].endIndex),
+              box < lines[line].endIndex
+        else { return }
+        let replacement: String
+        switch text[box] {
+        case " ": replacement = "x"
+        case "x", "X": replacement = " "
+        default: return
+        }
+        let hadEdits = isDirty
+        text.replaceSubrange(box...box, with: replacement)
+        if !hadEdits { save() }
+    }
+
     /// Before leaving a file with unsaved edits, asks whether to save them.
     /// Returns false if the user cancels.
     func resolveUnsavedChanges() -> Bool {
@@ -249,6 +269,7 @@ struct ContentView: View {
                         ScrollView {
                             MarkdownView(blocks: document.blocks)
                                 .environment(\.typography, typography)
+                                .environment(\.toggleTask, document.toggleTask(atLine:))
                                 .padding(32)
                                 .frame(maxWidth: 800)
                                 .frame(maxWidth: .infinity)

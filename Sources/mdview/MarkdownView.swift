@@ -1,5 +1,10 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    /// Flips the task item at a source line. Unset, checkboxes are read-only.
+    @Entry var toggleTask: ((Int) -> Void)?
+}
+
 struct MarkdownView: View {
     let blocks: [Block]
     @Environment(\.typography) private var typography
@@ -19,6 +24,7 @@ struct MarkdownView: View {
 private struct BlockView: View {
     let block: Block
     @Environment(\.typography) private var typography
+    @Environment(\.toggleTask) private var toggleTask
 
     var body: some View {
         switch block {
@@ -57,8 +63,14 @@ private struct BlockView: View {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         if let checked = item.checked {
-                            Image(systemName: checked ? "checkmark.square.fill" : "square")
-                                .foregroundStyle(checked ? Color.accentColor : .secondary)
+                            Button {
+                                toggleTask?(item.line)
+                            } label: {
+                                Image(systemName: checked ? "checkmark.square.fill" : "square")
+                                    .foregroundStyle(checked ? Color.accentColor : .secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(toggleTask == nil)
                         } else {
                             Text(ordered ? "\(index + 1)." : "•")
                                 .monospacedDigit()

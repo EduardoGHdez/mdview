@@ -15,6 +15,7 @@ enum Block: Hashable {
 struct ListItem: Hashable {
     var text: String
     var checked: Bool? // nil for a plain item, true/false for "- [x]" / "- [ ]"
+    var line = 0 // index of the item's first line in the source, see `MarkdownParser.lines`
 }
 
 enum ColumnAlignment: Hashable {
@@ -23,10 +24,18 @@ enum ColumnAlignment: Hashable {
 
 enum MarkdownParser {
     static func parse(_ source: String) -> [Block] {
-        parse(lines: source.components(separatedBy: .newlines))
+        let lines = lines(of: source).map(String.init)
+        return parse(lines: lines, numbers: Array(lines.indices))
     }
 
-    private static func parse(lines: [String]) -> [Block] {
+    /// Splits source into lines. `ListItem.line` indexes into this, so edits that target
+    /// a line must split the same way.
+    static func lines(of source: String) -> [Substring] {
+        source.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+    }
+
+    /// `numbers[i]` is the source line that `lines[i]` came from; they differ inside blockquotes.
+    private static func parse(lines: [String], numbers: [Int]) -> [Block] {
         var blocks: [Block] = []
         var paragraph: [String] = []
         var i = 0
@@ -86,13 +95,15 @@ enum MarkdownParser {
             if trimmed.hasPrefix(">") {
                 flushParagraph()
                 var inner: [String] = []
+                var innerNumbers: [Int] = []
                 while i < lines.count {
                     let t = lines[i].trimmingCharacters(in: .whitespaces)
                     guard t.hasPrefix(">") else { break }
                     inner.append(String(t.dropFirst()).trimmingCharacters(in: .whitespaces))
+                    innerNumbers.append(numbers[i])
                     i += 1
                 }
-                blocks.append(.quote(parse(lines: inner)))
+                blocks.append(.quote(parse(lines: inner, numbers: innerNumbers)))
                 continue
             }
 
@@ -126,7 +137,9 @@ enum MarkdownParser {
                 while i < lines.count {
                     let t = lines[i].trimmingCharacters(in: .whitespaces)
                     if let (o, text) = listItem(t), o == ordered {
-                        items.append(taskItem(text))
+                        var item = taskItem(text)
+                        item.line = numbers[i]
+                        items.append(item)
                     } else if !t.isEmpty, !items.isEmpty, lines[i].hasPrefix("  ") {
                         items[items.count - 1].text += " " + t // continuation line
                     } else {
