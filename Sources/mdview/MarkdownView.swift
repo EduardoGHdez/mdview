@@ -53,18 +53,56 @@ private struct BlockView: View {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(ordered ? "\(index + 1)." : "•")
-                            .monospacedDigit()
-                            .frame(minWidth: 16, alignment: .trailing)
-                        inline(item)
+                        if let checked = item.checked {
+                            Image(systemName: checked ? "checkmark.square.fill" : "square")
+                                .foregroundStyle(checked ? Color.accentColor : .secondary)
+                        } else {
+                            Text(ordered ? "\(index + 1)." : "•")
+                                .monospacedDigit()
+                                .frame(minWidth: 16, alignment: .trailing)
+                        }
+                        inline(item.text)
+                            .foregroundStyle(item.checked == true ? .secondary : .primary)
                     }
                 }
             }
             .padding(.leading, 8)
 
+        case let .table(header, alignments, rows):
+            ScrollView(.horizontal, showsIndicators: false) {
+                Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+                    GridRow {
+                        ForEach(Array(header.enumerated()), id: \.offset) { column, cell in
+                            tableCell(cell, alignments[column]).fontWeight(.semibold)
+                        }
+                    }
+                    .background(.quaternary.opacity(0.6))
+                    ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                        Divider()
+                        GridRow {
+                            ForEach(Array(row.enumerated()), id: \.offset) { column, cell in
+                                tableCell(cell, alignments[column])
+                            }
+                        }
+                        .background(index.isMultiple(of: 2) ? Color.clear : Color.secondary.opacity(0.06))
+                    }
+                }
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary))
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+
         case .rule:
             Divider().padding(.vertical, 4)
         }
+    }
+
+    private func tableCell(_ text: String, _ alignment: ColumnAlignment) -> some View {
+        inline(text)
+            .multilineTextAlignment(alignment.textAlignment)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: alignment.frameAlignment)
+            .gridColumnAlignment(alignment.horizontalAlignment)
     }
 
     private func inline(_ text: String) -> Text {
@@ -83,5 +121,17 @@ private struct BlockView: View {
         case 4: .title3
         default: .headline
         }
+    }
+}
+
+private extension ColumnAlignment {
+    var horizontalAlignment: HorizontalAlignment {
+        switch self { case .leading: .leading; case .center: .center; case .trailing: .trailing }
+    }
+    var frameAlignment: Alignment {
+        switch self { case .leading: .leading; case .center: .center; case .trailing: .trailing }
+    }
+    var textAlignment: TextAlignment {
+        switch self { case .leading: .leading; case .center: .center; case .trailing: .trailing }
     }
 }

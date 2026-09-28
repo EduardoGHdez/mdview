@@ -22,3 +22,17 @@ print("Hello, Markdown!")
 ---
 
 That's it.
+
+## Tables
+
+| Feature     | Status | Priority |
+|:------------|:------:|---------:|
+| Tables      | ✅     | 1        |
+| Checklists  | ✅     | 2        |
+| Images      | ❌     | 3        |
+
+## Checklist
+
+- [x] Headings and lists
+- [x] Tables
+- [ ] Syntax highlighting

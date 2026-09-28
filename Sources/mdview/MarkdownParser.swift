@@ -7,8 +7,18 @@ enum Block: Hashable {
     case paragraph(String)
     case codeBlock(language: String?, code: String)
     case quote([Block])
-    case list(ordered: Bool, items: [String])
+    case list(ordered: Bool, items: [ListItem])
+    case table(header: [String], alignments: [ColumnAlignment], rows: [[String]])
     case rule
+}
+
+struct ListItem: Hashable {
+    var text: String
+    var checked: Bool? // nil for a plain item, true/false for "- [x]" / "- [ ]"
+}
+
+enum ColumnAlignment: Hashable {
+    case leading, center, trailing
 }
 
 enum MarkdownParser {
@@ -86,16 +96,39 @@ enum MarkdownParser {
                 continue
             }
 
+            // Table: a row of cells followed by a "| --- | :-: |" separator line
+            if trimmed.contains("|"), i + 1 < lines.count,
+               let alignments = tableAlignments(lines[i + 1]) {
+                flushParagraph()
+                let header = tableCells(trimmed)
+                var rows: [[String]] = []
+                i += 2
+                while i < lines.count {
+                    let t = lines[i].trimmingCharacters(in: .whitespaces)
+                    guard !t.isEmpty, t.contains("|") else { break }
+                    rows.append(tableCells(t))
+                    i += 1
+                }
+                // Pad or trim every row to the header's column count
+                let columns = header.count
+                rows = rows.map { row in
+                    Array((row + Array(repeating: "", count: max(0, columns - row.count))).prefix(columns))
+                }
+                let paddedAlignments = Array((alignments + Array(repeating: .leading, count: max(0, columns - alignments.count))).prefix(columns))
+                blocks.append(.table(header: header, alignments: paddedAlignments, rows: rows))
+                continue
+            }
+
             // Lists
             if let (ordered, _) = listItem(trimmed) {
                 flushParagraph()
-                var items: [String] = []
+                var items: [ListItem] = []
                 while i < lines.count {
                     let t = lines[i].trimmingCharacters(in: .whitespaces)
                     if let (o, text) = listItem(t), o == ordered {
-                        items.append(text)
+                        items.append(taskItem(text))
                     } else if !t.isEmpty, !items.isEmpty, lines[i].hasPrefix("  ") {
-                        items[items.count - 1] += " " + t // continuation line
+                        items[items.count - 1].text += " " + t // continuation line
                     } else {
                         break
                     }
@@ -124,6 +157,54 @@ enum MarkdownParser {
         let chars = line.filter { $0 != " " }
         guard chars.count >= 3, let first = chars.first, "-*_".contains(first) else { return false }
         return chars.allSatisfy { $0 == first }
+    }
+
+    /// Splits "[ ] text" / "[x] text" into a task item.
+    private static func taskItem(_ text: String) -> ListItem {
+        for (marker, checked) in [("[ ] ", false), ("[x] ", true), ("[X] ", true)] where text.hasPrefix(marker) {
+            return ListItem(text: String(text.dropFirst(marker.count)), checked: checked)
+        }
+        return ListItem(text: text, checked: nil)
+    }
+
+    /// Parses a separator line like "| :--- | :---: | ---: |", or nil if it isn't one.
+    private static func tableAlignments(_ line: String) -> [ColumnAlignment]? {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard trimmed.contains("-") else { return nil }
+        var alignments: [ColumnAlignment] = []
+        for cell in tableCells(trimmed) {
+            let left = cell.hasPrefix(":"), right = cell.hasSuffix(":")
+            let dashes = cell.trimmingCharacters(in: CharacterSet(charactersIn: ":"))
+            guard !dashes.isEmpty, dashes.allSatisfy({ $0 == "-" }) else { return nil }
+            alignments.append(left && right ? .center : right ? .trailing : .leading)
+        }
+        return alignments.isEmpty ? nil : alignments
+    }
+
+    /// Splits "| a | b \| c |" into ["a", "b | c"].
+    private static func tableCells(_ line: String) -> [String] {
+        var row = Substring(line)
+        if row.hasPrefix("|") { row = row.dropFirst() }
+        if row.hasSuffix("|"), !row.hasSuffix("\\|") { row = row.dropLast() }
+
+        var cells: [String] = []
+        var current = ""
+        var escaped = false
+        for char in row {
+            if escaped {
+                current.append(char == "|" ? "|" : "\\\(char)")
+                escaped = false
+            } else if char == "\\" {
+                escaped = true
+            } else if char == "|" {
+                cells.append(current)
+                current = ""
+            } else {
+                current.append(char)
+            }
+        }
+        cells.append(current)
+        return cells.map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
     /// Returns (isOrdered, itemText) if the line starts a list item.
