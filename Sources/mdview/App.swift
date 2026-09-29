@@ -1,70 +1,88 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 @main
 struct MDViewApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
-    private var document: Document { delegate.document }
+    private var workspace: Workspace { delegate.workspace }
 
     var body: some Scene {
-        WindowGroup {
-            ContentView(document: document)
+        // Each window is one tab: macOS groups them into a tab bar.
+        WindowGroup(id: Workspace.windowID, for: Location.self) { $location in
+            ContentView(location: $location, workspace: workspace)
                 .frame(minWidth: 500, minHeight: 400)
-                .onAppear {
-                    // `swift run mdview path/to/file.md`
-                    if let path = CommandLine.arguments.dropFirst().first {
-                        document.open(URL(fileURLWithPath: path))
-                    }
-                }
         }
         .commands {
-            CommandGroup(replacing: .newItem) {
-                Button("Open…") { document.openPanel() }
-                    .keyboardShortcut("o")
-                Button("Reload") {
-                    guard document.resolveUnsavedChanges() else { return }
-                    document.reload()
-                    document.refreshTree()
-                }
-                .keyboardShortcut("r")
+            DocumentCommands(workspace: workspace)
+        }
+    }
+}
+
+struct DocumentCommands: Commands {
+    let workspace: Workspace
+    @FocusedValue(\.document) private var document
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Tab") { openWindow(id: Workspace.windowID) }
+                .keyboardShortcut("t")
+            Button("Open…") { workspace.openPanel() }
+                .keyboardShortcut("o")
+            Button("Reload") {
+                guard let document, document.resolveUnsavedChanges() else { return }
+                document.reload()
+                document.refreshTree()
             }
-            CommandGroup(replacing: .saveItem) {
-                Button("Save") { document.save() }
-                    .keyboardShortcut("s")
-            }
-            CommandGroup(after: .toolbar) {
-                Divider()
-                Toggle("Edit Source", isOn: Bindable(document).isEditing)
-                    .keyboardShortcut("e")
-                    .disabled(document.url == nil)
-                Divider()
-                TypefaceMenu()
-                FontSizeButtons(shortcuts: true)
-                Divider()
-            }
+            .keyboardShortcut("r")
+            .disabled(document == nil)
+        }
+        CommandGroup(replacing: .saveItem) {
+            // Replacing this group drops the standard Close item, so put it back.
+            Button("Close") { document?.window?.performClose(nil) }
+                .keyboardShortcut("w")
+                .disabled(document == nil)
+            Button("Save") { document?.save() }
+                .keyboardShortcut("s")
+                .disabled(document == nil)
+        }
+        CommandGroup(after: .toolbar) {
+            Divider()
+            Toggle("Edit Source", isOn: Binding(
+                get: { document?.isEditing ?? false },
+                set: { document?.isEditing = $0 }))
+                .keyboardShortcut("e")
+                .disabled(document?.url == nil)
+            Divider()
+            TypefaceMenu()
+            FontSizeButtons(shortcuts: true)
+            Divider()
         }
     }
 }
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let document = Document()
+    let workspace = Workspace()
 
     /// Files opened from Finder, the Dock, or `open -a mdview file.md` arrive here, not in argv.
     func application(_ application: NSApplication, open urls: [URL]) {
-        if let url = urls.first { document.open(url) }
+        for url in urls { workspace.open(Location(url: url)) }
     }
 
     /// Lets the app show a window and take focus when launched from the terminal.
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        // `swift run mdview path/to/file.md`
+        if let path = CommandLine.arguments.dropFirst().first {
+            workspace.open(Location(url: URL(fileURLWithPath: path)))
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        document.resolveUnsavedChanges() ? .terminateNow : .terminateCancel
+        workspace.resolveUnsavedChanges() ? .terminateNow : .terminateCancel
     }
 }
 
@@ -91,21 +109,18 @@ final class Document {
         didSet { if !isEditing { blocks = MarkdownParser.parse(text) } }
     }
     private var watcher: DispatchSourceFileSystemObject?
+    @ObservationIgnored weak var window: NSWindow?
 
-    func openPanel() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText, .plainText]
-        panel.canChooseDirectories = true
-        if panel.runModal() == .OK, let url = panel.url {
-            open(url)
-        }
-    }
+    /// Nothing opened yet, so opening a file can reuse this tab.
+    var isEmpty: Bool { url == nil && root == nil }
+    /// Where this tab is, for window restoration.
+    var location: Location? { (url ?? root).map { Location(url: $0, root: root) } }
 
-    /// Opens a file (or folder) from outside the app, making its folder the sidebar root.
-    func open(_ url: URL) {
+    /// Opens a file (or folder), making `root`, or else its folder, the sidebar root.
+    func open(_ url: URL, root: URL? = nil) {
         guard resolveUnsavedChanges() else { return }
         let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
-        root = isDirectory ? url : url.deletingLastPathComponent()
+        self.root = root ?? (isDirectory ? url : url.deletingLastPathComponent())
         refreshTree()
         if isDirectory {
             if let first = firstFile(in: tree) { load(first.url) }
@@ -221,14 +236,17 @@ final class Document {
 }
 
 struct ContentView: View {
-    let document: Document
+    @Binding var location: Location?
+    let workspace: Workspace
+    @State private var document = Document()
+    @Environment(\.openWindow) private var openWindow
     @AppStorage(TypographyKey.family) private var fontFamily = Typography.system
     @AppStorage(TypographyKey.size) private var fontSize = Typography.defaultSize
     private var typography: Typography { Typography(family: fontFamily, size: fontSize) }
 
     var body: some View {
         NavigationSplitView {
-            Sidebar(document: document)
+            Sidebar(document: document, workspace: workspace)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 240)
         } detail: {
             detail
@@ -236,10 +254,16 @@ struct ContentView: View {
         .navigationTitle(document.url?.lastPathComponent ?? "mdview")
         .navigationSubtitle(subtitle)
         .dropDestination(for: URL.self) { urls, _ in
-            guard let url = urls.first else { return false }
-            document.open(url)
-            return true
+            for url in urls { workspace.open(Location(url: url)) }
+            return !urls.isEmpty
         }
+        .background(WindowHook(document: document))
+        .focusedSceneValue(\.document, document)
+        .onAppear {
+            if let location, document.isEmpty { document.open(location.url, root: location.root) }
+            workspace.register(document, openWindow: openWindow)
+        }
+        .onChange(of: document.location) { location = document.location }
     }
 
     private var subtitle: String {
@@ -259,7 +283,7 @@ struct ContentView: View {
                 } description: {
                     Text("Open a Markdown file or drop one here.")
                 } actions: {
-                    Button("Open…") { document.openPanel() }
+                    Button("Open…") { workspace.openPanel() }
                 }
             } else {
                 Group {
@@ -295,6 +319,7 @@ struct ContentView: View {
 
 struct Sidebar: View {
     let document: Document
+    let workspace: Workspace
 
     var body: some View {
         let selection = Binding<URL?>(
@@ -308,6 +333,13 @@ struct Sidebar: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .tag(node.url)
+                .contextMenu {
+                    if !node.isFolder {
+                        Button("Open in New Tab") {
+                            workspace.open(Location(url: node.url, root: document.root))
+                        }
+                    }
+                }
         }
         .overlay {
             if document.root != nil, document.tree.isEmpty {
